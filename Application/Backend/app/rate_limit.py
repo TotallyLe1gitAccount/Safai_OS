@@ -18,12 +18,14 @@ class RateLimiter:
         mutation_limit: int,
         analysis_limit: int,
         window_seconds: float,
+        exempt_routes: frozenset[tuple[str, str]] = frozenset(),
     ) -> None:
         self.app = app
         self.read_limit = read_limit
         self.mutation_limit = mutation_limit
         self.analysis_limit = analysis_limit
         self.window_seconds = window_seconds
+        self.exempt_routes = exempt_routes
         self._requests: dict[str, Deque[float]] = defaultdict(deque)
         self._lock = asyncio.Lock()
 
@@ -31,8 +33,11 @@ class RateLimiter:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-        headers = {key.lower(): value for key, value in scope["headers"]}
         path, method = scope["path"], scope["method"]
+        if (method, path) in self.exempt_routes:
+            await self.app(scope, receive, send)
+            return
+        headers = {key.lower(): value for key, value in scope["headers"]}
         now = time.monotonic()
         key = f"{self._identity(headers, scope)}:{method}:{self._group(method, path)}"
         async with self._lock:

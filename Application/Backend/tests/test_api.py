@@ -17,7 +17,7 @@ from Application.Backend.app.media import InMemoryMediaGateway
 from Application.Backend.app.models import Actor, IncidentRecord
 from Application.Backend.app.repository import InMemoryRepository, SupabaseRepository
 
-from .conftest import IDS, auth
+from .conftest import IDS, FakeInference, auth
 
 
 async def create_draft(client: httpx.AsyncClient, token: str = "citizen") -> UUID:
@@ -848,6 +848,37 @@ def test_unexpected_checkpoint_error_aborts_startup(
     monkeypatch.setattr(app.state.inference, "verify_checkpoint", fail_verification)
     with pytest.raises(RuntimeError, match="Unexpected adapter error"), TestClient(app):
         pass
+
+
+@pytest.mark.parametrize(
+    ("storage_key", "expected_status"),
+    [("test-key", 200), ("", 503)],
+    ids=["ready", "degraded"],
+)
+def test_health_ready_bypasses_exhausted_read_limit(
+    storage_key: str,
+    expected_status: int,
+    repository: InMemoryRepository,
+    actors: dict[str, Actor],
+) -> None:
+    app = create_app(
+        settings=Settings(
+            _env_file=None,
+            rate_limit_read_requests=1,
+            supabase_url="https://storage.example",
+            supabase_service_role_key=SecretStr(storage_key),
+        ),
+        repository=repository,
+        auth_gateway=StaticAuthGateway(actors),
+        inference_adapter=FakeInference(),
+        media_gateway=InMemoryMediaGateway(),
+    )
+
+    with TestClient(app) as client:
+        assert client.get("/health/ready").status_code == expected_status
+        assert client.get("/health").status_code == 200
+        assert client.get("/health").status_code == 429
+        assert client.get("/health/ready").status_code == expected_status
 
 
 def test_health_ready_documents_degraded_response(app: FastAPI) -> None:

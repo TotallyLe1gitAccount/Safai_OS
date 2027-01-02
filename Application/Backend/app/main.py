@@ -234,6 +234,7 @@ def create_app(
         mutation_limit=runtime.rate_limit_mutation_requests,
         analysis_limit=runtime.rate_limit_analysis_requests,
         window_seconds=runtime.rate_limit_window_seconds,
+        exempt_routes=frozenset({("GET", "/health/ready")}),
     )
     app.add_middleware(RequestLoggingMiddleware)
     app.add_middleware(SecurityHeadersMiddleware)
